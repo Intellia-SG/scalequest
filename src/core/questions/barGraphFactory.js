@@ -1,15 +1,8 @@
 // src/core/questions/barGraphFactory.js
 //
 // Generates random bar-graph datasets for use in question generators
-// and simulate stations. Every dataset has:
-//   title      — a natural-language survey/record title
-//   categories — [{id, label, emoji, count}] (count = REAL value, bar height)
-//   scaleValue — gridline value: 2, 5, 10, or 20
-//   axisMax    — the top gridline value (used to size the chart)
-//
-// INVARIANT: every category.count is an exact multiple of scaleValue
-// (enforced by construction — every bar lands exactly on a gridline,
-// per Singapore MOE Grade-3 curriculum scope documented in PRD §4).
+// and simulate stations.
+// INVARIANT: every category.count is an exact multiple of scaleValue.
 
 const THEMES = [
   {
@@ -68,7 +61,7 @@ const THEMES = [
     categories: [
       { id: 'tigers', label: 'Tigers', emoji: '🐯' },
       { id: 'eagles', label: 'Eagles', emoji: '🦅' },
-      { id: 'sharks',  label: 'Sharks', emoji: '🦈' },
+      { id: 'sharks', label: 'Sharks', emoji: '🦈' },
       { id: 'wolves', label: 'Wolves', emoji: '🐺' },
     ],
   },
@@ -131,26 +124,33 @@ const SCALE_VALUES = [2, 5, 10, 20];
 
 /**
  * Generate a complete randomised bar-graph dataset.
- * @param {object} opts
- * @param {number}  opts.numCategories  — 3 or 4 (default 4)
- * @param {number}  opts.scaleValue     — force a specific gridline value (optional)
- * @param {number}  opts.maxUnits       — max scale-lines a bar can reach (default 6)
- * @param {number}  opts.minUnits       — min scale-lines a bar can reach (default 1)
- * @returns {{ title, axisIcon, scaleValue, axisMax, categories }}
+ * When `distinct` is true (default true), every category gets a unique height
+ * so comparison, ordering, tallest, and difference questions never have ties.
  */
 export function generateDataset({
   numCategories = 4,
   scaleValue    = null,
   maxUnits      = 6,
   minUnits      = 1,
+  distinct      = true,
 } = {}) {
   const theme = THEMES[Math.floor(Math.random() * THEMES.length)];
   const scale = scaleValue ?? SCALE_VALUES[Math.floor(Math.random() * SCALE_VALUES.length)];
 
   const cats = shuffleArray(theme.categories).slice(0, numCategories);
-  const categories = cats.map(cat => ({
+  let unitPool = [];
+  for (let u = minUnits; u <= maxUnits; u++) unitPool.push(u);
+
+  let chosenUnits;
+  if (distinct && unitPool.length >= numCategories) {
+    chosenUnits = shuffleArray(unitPool).slice(0, numCategories);
+  } else {
+    chosenUnits = cats.map(() => randInt(minUnits, maxUnits));
+  }
+
+  const categories = cats.map((cat, idx) => ({
     ...cat,
-    count: randInt(minUnits, maxUnits) * scale, // always exact multiple — lands on a gridline
+    count: chosenUnits[idx] * scale,
   }));
 
   return {
@@ -162,16 +162,11 @@ export function generateDataset({
   };
 }
 
-/**
- * Generate a data-TABLE format (used by Build-a-Graph station).
- * Returns the same shape as generateDataset, but with a separate
- * `targetLines` per category (the number of scale-lines the student must draw the bar up to).
- */
 export function generateDataTable(opts = {}) {
   const dataset = generateDataset(opts);
   return {
     ...dataset,
-    categories: dataset.categories.map(cat => ({
+    categories: dataset.categories.map((cat) => ({
       ...cat,
       targetLines: cat.count / dataset.scaleValue,
     })),

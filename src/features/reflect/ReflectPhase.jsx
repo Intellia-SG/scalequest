@@ -1,180 +1,239 @@
 // src/features/reflect/ReflectPhase.jsx
 import React, { useState, useMemo } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
+import FloatingSymbols from '../../components/FloatingSymbols.jsx';
 import ProgressRing from '../../components/ProgressRing.jsx';
-import Button from '../../components/Button.jsx';
+import BarGraphDisplay from '../../components/BarGraphDisplay.jsx';
 import { getReflectQuestions } from '../../core/questions/questionFactory.js';
+import { WORLDS } from '../../config/worlds.config.js';
 import { sounds } from '../../utils/audio.js';
 
 const TAKEAWAYS = [
-  { icon: '📊', text: 'A bar graph uses bars of different heights to show data.' },
-  { icon: '📏', text: 'The SCALE tells you how much each gridline is worth.' },
-  { icon: '✖️', text: 'Lines × Scale = Real value. Always check the scale first!' },
-  { icon: '📈', text: 'Compare bars to find the most, least, or difference.' },
-  { icon: '➕', text: 'Add all categories together to find the grand total.' },
+  { icon: '📏', text: 'Always check the SCALE first (e.g., 1 line = 2, 5, 10, or 20).' },
+  { icon: '✖️', text: 'Lines × Scale = Real Value — never just read the line number!' },
+  { icon: '📊', text: 'Collect items into a Data Table before growing each bar to its gridline.' },
+  { icon: '➕', text: 'Subtract to compare two bars; add all bars together to find the total!' },
 ];
 
 const CONFIDENCE_OPTIONS = [
-  { emoji: '🌟', text: 'I can read any bar graph!' },
-  { emoji: '👍', text: 'I understand the scale and can read most graphs.' },
-  { emoji: '📚', text: "I'm still learning — I need more practice." },
+  { emoji: '🌟', text: 'I can read and build any scaled bar graph!' },
+  { emoji: '👍', text: 'I understand the scale and can solve most questions.' },
+  { emoji: '📚', text: "I'm still learning and want a bit more practice." },
 ];
-
-function StarRating({ stars }) {
-  return (
-    <div className="star-rating" style={{ fontSize: '1.4rem', margin: '6px 0' }}>
-      {[0, 1, 2].map(i => <span key={i} className={i < stars ? 'star-filled' : 'star-empty'}>⭐</span>)}
-    </div>
-  );
-}
 
 function ReflectQuestion({ question, onAnswer, answered }) {
   const [sel, setSel] = useState(null);
-  const pick = opt => {
-    if (answered) return;
+  const pick = (opt) => {
+    if (answered || sel !== null) return;
     setSel(opt);
     sounds[opt === question.correctAnswer ? 'correct' : 'wrong']();
-    setTimeout(() => onAnswer(opt === question.correctAnswer), 280);
+    setTimeout(() => onAnswer(opt === question.correctAnswer), 350);
   };
+
   return (
-    <div>
-      <p className="question-text" style={{ fontSize: '1.05rem', marginBottom: 14 }}>
+    <div className="flex flex-col gap-3">
+      <p className="font-display font-extrabold text-sm sm:text-base text-white text-center leading-snug">
         {question.questionText}
       </p>
+
+      {question.graph && (
+        <div className="max-w-md w-full mx-auto">
+          <BarGraphDisplay
+            {...question.graph}
+            size="xs"
+            highlightCategoryId={question.highlightCategoryId}
+            showValues={sel !== null}
+            showScaleNote={question.graph.showScaleNote ?? true}
+          />
+        </div>
+      )}
+
       <div className="options-grid">
-        {question.options.map(opt => {
-          let cls = 'option-btn';
-          if (answered || sel) {
+        {question.options.map((opt) => {
+          let cls = 'option-btn py-2.5 text-sm';
+          if (answered || sel !== null) {
             if (opt === question.correctAnswer) cls += ' correct';
             else if (opt === sel) cls += ' wrong';
             else cls += ' disabled';
-          } else if (sel === opt) cls += ' selected';
-          return <button key={opt} className={cls} onClick={() => pick(opt)} style={{ textAlign: 'center' }}>{opt}</button>;
+          }
+          return (
+            <button key={String(opt)} type="button" className={cls} onClick={() => pick(opt)}>
+              {opt}
+            </button>
+          );
         })}
       </div>
     </div>
   );
 }
 
-export default function ReflectPhase({ onHome, onRestart }) {
+export default function ReflectPhase({
+  onHome,
+  onRestart,
+  xp = 0,
+  bestStreak = 0,
+  worldResults = [null, null, null],
+}) {
   const [screen, setScreen] = useState('quiz'); // 'quiz' | 'confidence' | 'results'
   const [qIndex, setQIndex] = useState(0);
   const [answers, setAnswers] = useState([]);
   const [confidence, setConfidence] = useState(null);
-  const questions = useMemo(() => getReflectQuestions(5), []);
+  const questions = useMemo(() => getReflectQuestions(3), []);
   const total = questions.length;
 
-  const handleAnswer = ok => {
+  const handleAnswer = (ok) => {
     const updated = [...answers, ok];
     setAnswers(updated);
-    if (qIndex + 1 >= total) { setTimeout(() => setScreen('confidence'), 350); return; }
-    setTimeout(() => setQIndex(i => i + 1), 550);
+    if (qIndex + 1 >= total) {
+      setTimeout(() => setScreen('confidence'), 400);
+      return;
+    }
+    setTimeout(() => setQIndex((i) => i + 1), 450);
   };
 
   const handleConfidence = (i) => {
     setConfidence(i);
     sounds.badge();
-    setTimeout(() => setScreen('results'), 500);
+    setTimeout(() => setScreen('results'), 350);
   };
 
   const correctCount = answers.filter(Boolean).length;
   const pct = total > 0 ? Math.round((correctCount / total) * 100) : 0;
-  const stars = pct >= 90 ? 3 : pct >= 70 ? 2 : pct >= 50 ? 1 : 0;
+  const stars = pct >= 90 ? 3 : pct >= 60 ? 2 : pct >= 30 ? 1 : 0;
+  const totalWorldStars = worldResults.reduce((a, b) => a + (b || 0), 0);
 
-  if (screen === 'quiz') {
-    const q = questions[qIndex];
-    if (!q) return null;
-    return (
-      <div className="reflect-screen" style={{ justifyContent: 'center' }}>
-        <div style={{ width: '100%', maxWidth: 560 }}>
-          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 8 }}>
-            <h2 style={{ fontFamily: 'var(--font-display)', fontSize: '1.25rem' }}>📓 Reflect Quiz</h2>
-            <span style={{ color: 'var(--color-text-muted)', fontFamily: 'var(--font-display)', fontWeight: 700, fontSize: '0.85rem' }}>{qIndex + 1}/{total}</span>
-          </div>
-          <div className="progress-bar-track" style={{ marginBottom: 14 }}>
-            <div className="progress-bar-fill" style={{ width: `${(qIndex / total) * 100}%` }} />
-          </div>
-          <AnimatePresence mode="wait">
-            <motion.div key={qIndex} className="reflect-card glass-card"
-              initial={{ opacity: 0, x: 24 }} animate={{ opacity: 1, x: 0 }}
-              exit={{ opacity: 0, x: -24 }} transition={{ duration: 0.22 }}>
-              <ReflectQuestion question={q} onAnswer={handleAnswer} answered={answers.length > qIndex} />
-            </motion.div>
-          </AnimatePresence>
-        </div>
-      </div>
-    );
-  }
-
-  if (screen === 'confidence') {
-    return (
-      <div className="reflect-screen" style={{ justifyContent: 'center' }}>
-        <div className="reflect-card glass-card" style={{ width: '100%', maxWidth: 520, textAlign: 'center' }}>
-          <h2 style={{ fontFamily: 'var(--font-display)', fontSize: '1.2rem', marginBottom: 10 }}>💭 How do you feel?</h2>
-          <p style={{ fontWeight: 700, marginBottom: 16 }}>How confident do you feel about reading bar graphs?</p>
-          <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
-            {CONFIDENCE_OPTIONS.map((opt, i) => (
-              <button key={i} className={`option-btn${confidence === i ? ' selected' : ''}`}
-                onClick={() => handleConfidence(i)}
-                style={{ display: 'flex', alignItems: 'center', gap: 10, justifyContent: 'flex-start', textAlign: 'left' }}>
-                <span style={{ fontSize: '1.5rem' }}>{opt.emoji}</span>
-                <span>{opt.text}</span>
-              </button>
-            ))}
-          </div>
-        </div>
-      </div>
-    );
-  }
-
-  // Results
   return (
-    <div className="reflect-screen">
-      <div style={{ width: '100%', maxWidth: 560, display: 'flex', flexDirection: 'column', gap: 14, paddingBottom: 16 }}>
-        {/* Score */}
-        <div className="reflect-card glass-card" style={{ textAlign: 'center' }}>
-          <h2 style={{ fontFamily: 'var(--font-display)', fontSize: '1.4rem', marginBottom: 12 }}>🏁 Quiz Complete!</h2>
-          <ProgressRing value={pct} displayValue={`${correctCount}/${total}`} label="Score" size={130} />
-          <StarRating stars={stars} />
-          <p style={{ color: 'var(--color-text-muted)', fontFamily: 'var(--font-display)', fontWeight: 700, fontSize: '0.9rem', marginTop: 6 }}>
-            {pct >= 80 ? "Outstanding! You're a Bar Graph Pro! 🏆" : pct >= 60 ? "Well done! Keep practising! 💪" : "Review the key facts below 📚"}
-          </p>
-        </div>
+    <div className="flex-1 min-h-0 flex flex-col items-center justify-center p-2 sm:p-4 relative overflow-hidden select-none z-10 h-full">
+      <FloatingSymbols />
 
-        {/* Key takeaways */}
-        <div className="reflect-card glass-card">
-          <h3 style={{ fontFamily: 'var(--font-display)', fontSize: '1.05rem', marginBottom: 12 }}>📌 Key Takeaways</h3>
-          <ul className="takeaways-list">
-            {TAKEAWAYS.map((t, i) => (
-              <motion.li key={i} initial={{ opacity: 0, x: -10 }} animate={{ opacity: 1, x: 0 }} transition={{ delay: i * 0.08 }}>
-                <span className="takeaway-icon">{t.icon}</span><span>{t.text}</span>
-              </motion.li>
-            ))}
-          </ul>
-        </div>
+      <div className="w-full max-w-4xl max-h-[calc(100dvh-var(--header-h,64px)-16px)] reflect-card bg-[#160b38]/95 border-2 border-purple-400/40 rounded-3xl p-4 sm:p-6 shadow-2xl backdrop-blur-md flex flex-col items-center fade-in-up z-20 my-auto overflow-y-auto">
+        <div className="phase-band phase-band--reflect shrink-0" />
 
-        {/* Fact box */}
-        <div className="conversion-fact-box">
-          <span className="mass-value">📏 Lines × Scale = Total</span>
-          <div style={{ fontSize: '0.85rem', marginTop: 4, color: 'rgba(255,255,255,0.65)' }}>
-            Always check the SCALE before reading a bar!
+        <h2 className="font-display font-black text-xl sm:text-2xl text-white mb-3 flex items-center gap-2 shrink-0">
+          <span>🏆</span>
+          <span>Reflect &amp; Bar Graph Scorecard</span>
+        </h2>
+
+        {screen === 'quiz' && questions[qIndex] && (
+          <div className="w-full max-w-2xl flex flex-col gap-3">
+            <div className="flex items-center justify-between text-xs font-display font-bold text-amber-300">
+              <span>📝 Quick Check Quiz</span>
+              <span>Question {qIndex + 1} of {total}</span>
+            </div>
+            <div className="progress-bar-track">
+              <div className="progress-bar-fill" style={{ width: `${(qIndex / total) * 100}%` }} />
+            </div>
+
+            <AnimatePresence mode="wait">
+              <motion.div
+                key={qIndex}
+                className="bg-[#1e1044]/95 border border-purple-400/35 rounded-2xl p-4"
+                initial={{ opacity: 0, x: 20 }}
+                animate={{ opacity: 1, x: 0 }}
+                exit={{ opacity: 0, x: -20 }}
+                transition={{ duration: 0.2 }}
+              >
+                <ReflectQuestion
+                  question={questions[qIndex]}
+                  onAnswer={handleAnswer}
+                  answered={answers.length > qIndex}
+                />
+              </motion.div>
+            </AnimatePresence>
           </div>
-        </div>
+        )}
 
-        {/* Badge */}
-        <div className="reflect-badge glass-card">
-          <span className="reflect-badge-icon">🏆</span>
-          <div>
-            <div className="reflect-badge-title">What I Learned Today</div>
-            <div className="reflect-badge-sub">Reading Bar Graphs with a Scale</div>
+        {screen === 'confidence' && (
+          <div className="w-full max-w-xl bg-[#1e1044]/95 border border-purple-400/35 rounded-2xl p-5 text-center flex flex-col gap-3">
+            <h3 className="font-display font-black text-lg text-amber-300">
+              🦊 Scout asks: How do you feel about scaled bar graphs?
+            </h3>
+            <div className="flex flex-col gap-2.5">
+              {CONFIDENCE_OPTIONS.map((opt, i) => (
+                <button
+                  key={i}
+                  type="button"
+                  onClick={() => handleConfidence(i)}
+                  className={`option-btn flex items-center gap-3 text-left px-4 py-3 ${
+                    confidence === i ? 'selected' : ''
+                  }`}
+                >
+                  <span className="text-2xl">{opt.emoji}</span>
+                  <span className="text-sm sm:text-base">{opt.text}</span>
+                </button>
+              ))}
+            </div>
           </div>
-        </div>
+        )}
 
-        {/* Actions */}
-        <div style={{ display: 'flex', gap: 12, justifyContent: 'center' }}>
-          <Button variant="outline" size="sm" onClick={onRestart}>🔄 Try Again</Button>
-          <Button variant="primary" size="sm" onClick={onHome}>🏠 Home</Button>
-        </div>
+        {screen === 'results' && (
+          <div className="w-full flex flex-col items-center gap-3.5 fade-in-up">
+            {/* Top Score Summary */}
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 w-full">
+              <div className="bg-[#1a0e42] border border-purple-400/35 rounded-2xl p-3 flex flex-col items-center">
+                <ProgressRing value={pct} displayValue={`${correctCount}/${total}`} label="Quiz" size={72} strokeWidth={7} />
+              </div>
+              <div className="bg-[#1a0e42] border border-purple-400/35 rounded-2xl p-3 flex flex-col items-center justify-center">
+                <span className="text-xl">✨</span>
+                <span className="font-display font-black text-2xl text-amber-400">{xp}</span>
+                <span className="text-xs font-bold text-slate-300">Total XP</span>
+              </div>
+              <div className="bg-[#1a0e42] border border-purple-400/35 rounded-2xl p-3 flex flex-col items-center justify-center">
+                <span className="text-xl">⭐</span>
+                <span className="font-display font-black text-2xl text-amber-400">{totalWorldStars}/9</span>
+                <span className="text-xs font-bold text-slate-300">World Stars</span>
+              </div>
+              <div className="bg-[#1a0e42] border border-purple-400/35 rounded-2xl p-3 flex flex-col items-center justify-center">
+                <span className="text-xl">🔥</span>
+                <span className="font-display font-black text-2xl text-amber-400">{bestStreak}</span>
+                <span className="text-xs font-bold text-slate-300">Best Streak</span>
+              </div>
+            </div>
+
+            {/* World Breakdown */}
+            <div className="grid grid-cols-3 gap-2 w-full">
+              {WORLDS.map((w, idx) => (
+                <div key={w.id} className="bg-[#1a0e42]/80 border border-purple-400/30 rounded-xl p-2 text-center">
+                  <div className="text-xs font-display font-bold text-slate-200 truncate">
+                    {w.emoji} {w.name}
+                  </div>
+                  <div className="text-xs font-black text-amber-300 mt-0.5">
+                    {worldResults[idx] ? `${worldResults[idx]}★` : 'Not played yet'}
+                  </div>
+                </div>
+              ))}
+            </div>
+
+            {/* Key Takeaways */}
+            <div className="w-full bg-[#1a0e42]/90 border border-purple-400/30 rounded-2xl p-3.5 text-left">
+              <div className="flex items-center justify-between mb-2">
+                <h3 className="font-display font-black text-sm text-amber-300">
+                  📌 What You Mastered Today ({stars}★ Quiz)
+                </h3>
+                <span className="font-mono text-xs font-black text-cyan-300">
+                  Lines × Scale = Real Value
+                </span>
+              </div>
+              <ul className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                {TAKEAWAYS.map((t, i) => (
+                  <li key={i} className="flex items-start gap-2 text-xs font-bold text-slate-200">
+                    <span className="text-base shrink-0">{t.icon}</span>
+                    <span>{t.text}</span>
+                  </li>
+                ))}
+              </ul>
+            </div>
+
+            <div className="flex flex-wrap gap-3 justify-center pt-1">
+              <button type="button" onClick={onRestart} className="btn-secondary text-xs sm:text-sm py-2 px-5">
+                🔄 Play Again
+              </button>
+              <button type="button" onClick={onHome} className="btn-gold text-xs sm:text-sm py-2 px-6">
+                🏠 Back to Home
+              </button>
+            </div>
+          </div>
+        )}
       </div>
     </div>
   );
